@@ -28,7 +28,7 @@ RECURSIVE_ADDRESS=127.0.0.1:9592
 
 ## Build from source
 
-Go 1.16+ is required.
+Go 1.26+ is required. Build hnsd from its current master branch: the v2.0.0 release can no longer resolve many regular domains, such as .com.
 
 ```
 $ git clone https://github.com/buffrr/fingertip

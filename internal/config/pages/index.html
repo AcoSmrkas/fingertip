@@ -116,7 +116,7 @@
         }
 
         td:nth-child(2) {
-            width: 90px;
+            width: 140px;
         }
 
     </style>
@@ -214,7 +214,8 @@
             probeChecks = 0;
         }
 
-        handshakeStatus.innerHTML = data.syncing ? "<span class='warning'>Syncing ...</span>" :
+        handshakeStatus.innerHTML = data.syncing ?
+            `<span class='warning'>Syncing (${Math.floor(data.progress * 100)}%)</span>` :
             "<span class='success'>Ready</span>";
 
         blockHeight.innerText = data.blockHeight;

@@ -5,42 +5,60 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"os"
 	"os/exec"
-	"strconv"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 )
 
+// resolverConfig is for Unbound, the resolver inside hnsd. hnsd denies an
+// unknown TLD with an NSEC record that covers the whole root zone, so Unbound
+// must not use it to deny other names.
+const (
+	resolverConfig     = "server:\n  aggressive-nsec: no\n"
+	resolverConfigFile = "unbound.conf"
+)
+
 type HNSProc struct {
-	path             string
-	args             []string
-	resolverAddr     string
-	rootAddr         string
-	cmd              *exec.Cmd
-	Verbose          bool
-	procStarted      bool
-	height           uint64
-	lastHeightUpdate time.Time
-	synced           bool
-	retryCount       int
-	lastRetry        time.Time
+	path           string
+	args           []string
+	resolverAddr   string
+	rootAddr       string
+	cmd            *exec.Cmd
+	Verbose        bool
+	procStarted    bool
+	status         chainStatus
+	statusInterval time.Duration
+	stopPolling    chan struct{}
+	retryCount     int
+	lastRetry      time.Time
 	sync.RWMutex
 }
 
-func NewHNSProc(procPath string, rootAddr, recursiveAddr string) (*HNSProc, error) {
-	args := []string{"--ns-host", rootAddr, "--rs-host", recursiveAddr, "--pool-size", "4"}
+// NewHNSProc prepares an hnsd process. hnsd keeps its chain checkpoint in
+// dataDir, which must exist, so that it doesn't sync from scratch every time.
+func NewHNSProc(procPath string, rootAddr, recursiveAddr, dataDir string) (*HNSProc, error) {
+	configPath := filepath.Join(dataDir, resolverConfigFile)
+	if err := os.WriteFile(configPath, []byte(resolverConfig), 0644); err != nil {
+		return nil, fmt.Errorf("failed writing resolver config: %v", err)
+	}
+
+	args := []string{"--ns-host", rootAddr, "--rs-host", recursiveAddr, "--pool-size", "4",
+		"--checkpoint", "--prefix", dataDir, "--rs-config", configPath}
 
 	if !strings.HasSuffix(procPath, processExtension) {
 		procPath += processExtension
 	}
 
 	p := &HNSProc{
-		path:         procPath,
-		args:         args,
-		resolverAddr: recursiveAddr,
-		rootAddr:     rootAddr,
-		Verbose:      true,
+		path:           procPath,
+		args:           args,
+		resolverAddr:   recursiveAddr,
+		rootAddr:       rootAddr,
+		Verbose:        true,
+		statusInterval: time.Second,
 	}
 
 	return p, nil
@@ -51,67 +69,40 @@ func (h *HNSProc) SetUserAgent(agent string) {
 	h.args = append(h.args, extra...)
 }
 
-func (h *HNSProc) goStart(stopErr chan<- error) {
-	go func() {
-		h.cmd = exec.Command(h.path, h.args...)
-		h.cmd.SysProcAttr = processAttributes
+// startProcess starts hnsd and reports on stopErr when it exits. The process is
+// known to Stop once this returns. Callers must hold the lock, and may be the
+// ones reading stopErr, so it must not be written to from here.
+func (h *HNSProc) startProcess(stopErr chan<- error) {
+	cmd := exec.Command(h.path, h.args...)
+	cmd.SysProcAttr = processAttributes
+	h.cmd = cmd
 
-		pipe, err := h.cmd.StdoutPipe()
-		if err != nil {
-			log.Printf("[WARN] hns: couldn't read from process %v", err)
-			return
-		}
-		h.cmd.Stderr = h.cmd.Stdout
+	pipe, err := cmd.StdoutPipe()
+	if err == nil {
+		cmd.Stderr = cmd.Stdout
+		err = cmd.Start()
+	}
+	if err != nil {
+		go func() { stopErr <- err }()
+		return
+	}
 
-		if err := h.cmd.Start(); err != nil {
-			stopErr <- err
-			return
-		}
-
-		h.monitor(pipe, stopErr)
-	}()
-
+	go h.monitor(cmd, pipe, stopErr)
 }
 
-func (h *HNSProc) monitor(pipe io.ReadCloser, stopErr chan<- error) {
+func (h *HNSProc) monitor(cmd *exec.Cmd, pipe io.ReadCloser, stopErr chan<- error) {
 	sc := bufio.NewScanner(pipe)
-	p := "chain ("
-	plen := len(p)
 	for sc.Scan() {
-		t := sc.Text()
 		if h.Verbose {
-			log.Printf("[INFO] hns: %s", t)
+			log.Printf("[INFO] hns: %s", sc.Text())
 		}
-
-		if !strings.HasPrefix(t, p) {
-			continue
-		}
-
-		var block []rune
-		for _, r := range t[plen:] {
-			if r == ')' {
-				break
-			}
-			block = append(block, r)
-		}
-
-		val, err := strconv.ParseUint(string(block), 10, 64)
-		if err != nil {
-			val = 0
-		}
-
-		h.SetHeight(val)
-		// if we are getting some updates from hnsd process
-		// it started successfully so we may want
-		// to reset retry count
-		h.maybeResetRetries()
 	}
 
 	if h.Verbose {
 		log.Printf("[INFO] hns: closing process %v", sc.Err())
 	}
 
-	if err := h.cmd.Wait(); err != nil {
+	if err := cmd.Wait(); err != nil {
 		stopErr <- fmt.Errorf("process exited %v", err)
 		return
 	}
@@ -170,37 +161,64 @@ func (h *HNSProc) IncrementRetries() {
 	h.lastRetry = time.Now()
 }
 
-func (h *HNSProc) SetHeight(height uint64) {
+// pollStatus keeps the chain status up to date until stop is closed.
+func (h *HNSProc) pollStatus(stop <-chan struct{}) {
+	ticker := time.NewTicker(h.statusInterval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-stop:
+			return
+		case <-ticker.C:
+		}
+
+		// keep the last known status if hnsd doesn't answer
+		status, err := queryChainStatus(h.rootAddr)
+		if err != nil {
+			continue
+		}
+
+		h.setStatus(status, stop)
+		// hnsd is up and answering so we may want
+		// to reset retry count
+		h.maybeResetRetries()
+	}
+}
+
+// setStatus records status unless polling stopped while it was being queried.
+func (h *HNSProc) setStatus(status chainStatus, stop <-chan struct{}) {
 	h.Lock()
 	defer h.Unlock()
 
-	if h.height == height {
-		return
+	select {
+	case <-stop:
+	default:
+		h.status = status
 	}
-
-	h.height = height
-	h.lastHeightUpdate = time.Now()
 }
 
 func (h *HNSProc) GetHeight() uint64 {
 	h.RLock()
 	defer h.RUnlock()
 
-	return h.height
+	return h.status.height
 }
 
+// GetProgress returns how much of the chain is synced, from 0 to 1.
+func (h *HNSProc) GetProgress() float64 {
+	h.RLock()
+	defer h.RUnlock()
+
+	return h.status.progress
+}
+
+// Synced reports whether hnsd considers its chain fully synced.
 func (h *HNSProc) Synced() bool {
 	h.RLock()
 	defer h.RUnlock()
 
-	if h.synced {
-		return true
-	}
-
-	h.synced = !h.lastHeightUpdate.IsZero() &&
-		time.Since(h.lastHeightUpdate) > 20*time.Second
-
-	return h.synced
+	return h.status.synced
 }
 
 func (h *HNSProc) Start(stopErr chan<- error) {
@@ -211,17 +229,20 @@ func (h *HNSProc) Start(stopErr chan<- error) {
 	h.Lock()
 	defer h.Unlock()
 
-	h.goStart(stopErr)
+	h.startProcess(stopErr)
+	h.stopPolling = make(chan struct{})
+	go h.pollStatus(h.stopPolling)
 	h.procStarted = true
-
 }
 
 func (h *HNSProc) Stop() {
 	h.Lock()
 	defer h.Unlock()
 	h.killProcess()
+	if h.stopPolling != nil {
+		close(h.stopPolling)
+		h.stopPolling = nil
+	}
 	h.procStarted = false
-	h.height = 0
-	h.lastHeightUpdate = time.Time{}
-	h.synced = false
+	h.status = chainStatus{}
 }
