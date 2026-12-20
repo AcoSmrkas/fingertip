@@ -4,16 +4,16 @@ on: [push, pull_request]
 
 jobs:
   build-hnsd:
-    runs-on: ubuntu-18.04
+    runs-on: ubuntu-22.04
 
     steps:
       - name: Checkout hnsd repository
-        uses: actions/checkout@v3
+        uses: actions/checkout@v7
         with:
           repository: 'handshake-org/hnsd'
 
       - name: Install dependencies
-        run: sudo apt install -y libunbound-dev
+        run: sudo apt-get update && sudo apt-get install -y autotools-dev automake libtool libunbound-dev
 
       - name: Build hnsd
         run: |
@@ -21,27 +21,32 @@ jobs:
           ls -l
 
       - name: Store hnsd binary
-        uses: actions/upload-artifact@v3
+        uses: actions/upload-artifact@v7
         with:
           name: hnsd-bin
           path: ./hnsd
 
   build-fingertip:
     needs: build-hnsd
-    runs-on: ubuntu-18.04
+    runs-on: ubuntu-22.04
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v3
+        uses: actions/checkout@v7
 
       - name: Install go
-        uses: actions/setup-go@v3
+        uses: actions/setup-go@v7
         with:
           go-version: '1.26'
           cache: true # Cache go modules
 
       - name: Install dependencies
-        run: sudo apt install -y libgtk-3-dev libappindicator3-dev libunbound-dev
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libappindicator3-dev libunbound-dev
+
+      - name: Test fingertip
+        run: |
+          go vet ./...
+          go test ./...
 
       - name: Build fingertip
         run: |
@@ -49,13 +54,15 @@ jobs:
           ls -l builds/linux/appdir/usr/bin/
 
       - name: Download hnsd binary
-        uses: actions/download-artifact@v3
+        uses: actions/download-artifact@v8
         with:
           name: hnsd-bin
           path: builds/linux/appdir/usr/bin
 
       - name: Package as AppImage
         working-directory: ./builds/linux
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: 1 # the runner has no FUSE 2 to mount AppImages with
         run: |
           ls -l appdir/usr/bin/
           chmod +x appdir/usr/bin/hnsd
@@ -63,14 +70,25 @@ jobs:
           chmod a+x linuxdeployqt-continuous-x86_64.AppImage
           ./linuxdeployqt-continuous-x86_64.AppImage appdir/usr/share/applications/fingertip.desktop -appimage -executable=appdir/usr/bin/hnsd
 
+      - name: Check the AppImage
+        working-directory: ./builds/linux
+        run: |
+          app=(./Fingertip*.AppImage)
+          "${app[0]}" --appimage-extract > /dev/null
+          ./squashfs-root/usr/bin/hnsd --version
+          if ldd squashfs-root/usr/bin/hnsd squashfs-root/usr/bin/fingertip | grep 'not found'; then
+            exit 1
+          fi
+          rm -r squashfs-root
+
       - name: Store fingertip binary
-        uses: actions/upload-artifact@v3
+        uses: actions/upload-artifact@v7
         with:
           name: fingertip-bin
           path: ./builds/linux/appdir/usr/bin/fingertip
 
       - name: Store fingertip appimage
-        uses: actions/upload-artifact@v3
+        uses: actions/upload-artifact@v7
         with:
           name: fingertip-appimage
           path: ./builds/linux/Fingertip*.AppImage
