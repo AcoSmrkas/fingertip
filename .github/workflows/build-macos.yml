@@ -1,0 +1,43 @@
+name: Build and Package - macOS
+
+on: [push, pull_request]
+
+jobs:
+  build:
+    runs-on: macos-15 # Apple silicon
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install go
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.26'
+          cache: true # Cache go modules
+
+      - name: Install dependencies
+        run: brew install autoconf automake libtool
+
+      - name: Test fingertip
+        run: |
+          go vet ./...
+          go test ./...
+
+      - name: Build and package
+        run: ./builds/macos/build.sh dmg
+
+      - name: Check the disk image
+        run: |
+          hdiutil attach -quiet -nobrowse -mountpoint "$RUNNER_TEMP/dmg" builds/macos/Fingertip-v*.dmg
+          app=$RUNNER_TEMP/dmg/Fingertip.app
+          codesign --verify --deep --strict "$app"
+          "$app/Contents/MacOS/hnsd" --version
+          test -s "$app/Contents/Resources/Licenses/hnsd/LICENSE"
+          hdiutil detach -quiet "$RUNNER_TEMP/dmg"
+
+      - name: Store disk image
+        uses: actions/upload-artifact@v7
+        with:
+          name: fingertip-dmg
+          path: builds/macos/Fingertip-v*.dmg

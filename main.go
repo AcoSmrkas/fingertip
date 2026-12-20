@@ -20,7 +20,7 @@ import (
 	"time"
 )
 
-const Version = "0.0.3"
+const Version = "0.1.0"
 
 type App struct {
 	proc             *proc.HNSProc
@@ -127,6 +127,49 @@ func autoConfigure(app *App, checked, onBoarded bool) bool {
 	return true
 }
 
+// trustReplacedCert gets the OS to trust the CA that took the place of an
+// expiring one. It asks again on the next start if that doesn't work out.
+func trustReplacedCert(app *App) {
+	if !app.config.CertReplaced() {
+		return
+	}
+
+	if !auto.Supported() || !app.config.Store.AutoConfig {
+		// set up by hand, so show how to install the new one
+		_ = app.config.TrustReplacedCert(
+			func(string) error { return browser.OpenURL(app.proxyURL + "/setup") },
+			func(string) error { return nil },
+		)
+		return
+	}
+
+	if !ui.ShowYesNoDlg("Fingertip renewed its certificate because the old one was expiring. " +
+		"Install the new one? Handshake sites won't load over HTTPS without it.") {
+		return
+	}
+	if err := app.config.TrustReplacedCert(auto.InstallCert, auto.UninstallCert); err != nil {
+		ui.ShowErrorDlg(err.Error())
+	}
+}
+
+type loginItem interface {
+	IsEnabled() bool
+	Enable() error
+	Disable() error
+}
+
+// moveLoginItem keeps "Open at login" on for users of the original app, which
+// had another ID, without opening the app twice.
+func moveLoginItem(old, current loginItem) error {
+	if !old.IsEnabled() {
+		return nil
+	}
+	if err := current.Enable(); err != nil {
+		return err
+	}
+	return old.Disable()
+}
+
 func main() {
 	var err error
 	app := setupApp()
@@ -144,6 +187,9 @@ func main() {
 	}
 
 	app.autostart.Exec = []string{appPath}
+	if err := moveLoginItem(&autostart.App{Name: config.OriginalAppId}, app.autostart); err != nil {
+		fileLogger.Printf("[WARN] app: couldn't move the login item: %v", err)
+	}
 	if app.autostart.IsEnabled() {
 		app.autostartEnabled = true
 	}
@@ -240,8 +286,8 @@ func main() {
 
 				// log to a file could be useful for debugging
 				line := fmt.Sprintf("[ERR] app: hnsd process crashed restart attempt #%d err: %v", attempts, err)
-				log.Printf(line)
-				fileLogger.Printf(line)
+				log.Print(line)
+				fileLogger.Print(line)
 
 				// increment retries and restart process
 				app.proc.IncrementRetries()
@@ -251,13 +297,17 @@ func main() {
 			case <-ticker.C:
 				if !app.proc.Started() {
 					ui.Data.SetBlockHeight("--")
-					app.config.Debug.SetBlockHeight(0)
+					app.config.Debug.SetChainInfo(0, 0)
 					continue
 				}
 
-				height := app.proc.GetHeight()
-				ui.Data.SetBlockHeight(fmt.Sprintf("#%d", height))
-				app.config.Debug.SetBlockHeight(height)
+				height, progress := app.proc.GetHeight(), app.proc.GetProgress()
+				title := fmt.Sprintf("#%d", height)
+				if !app.proc.Synced() {
+					title += fmt.Sprintf(" (syncing %d%%)", int(progress*100))
+				}
+				ui.Data.SetBlockHeight(title)
+				app.config.Debug.SetChainInfo(height, progress)
 			}
 
 		}
@@ -283,8 +333,15 @@ func main() {
 
 		ui.Data.SetAutoConfig(autoConfig)
 
+		// a first run goes through auto configuration instead
+		retrust := onBoarded
+
 		// start fingertip
 		start()
+
+		if retrust {
+			go trustReplacedCert(app)
+		}
 	}
 
 	ui.OnExit = func() {
@@ -317,7 +374,7 @@ func NewApp(appConfig *config.App) (*App, error) {
 	app.proxyURL = config.GetProxyURL(usrConfig.ProxyAddr)
 	app.usrConfig = &usrConfig
 
-	if hnsProc, err = proc.NewHNSProc(appConfig.DNSProcPath, usrConfig.RootAddr, usrConfig.RecursiveAddr); err != nil {
+	if hnsProc, err = proc.NewHNSProc(appConfig.DNSProcPath, usrConfig.RootAddr, usrConfig.RecursiveAddr, appConfig.Path); err != nil {
 		return nil, err
 	}
 	hnsProc.SetUserAgent("fingertip:" + Version)

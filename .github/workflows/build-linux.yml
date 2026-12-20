@@ -4,16 +4,17 @@ on: [push, pull_request]
 
 jobs:
   build-hnsd:
-    runs-on: ubuntu-18.04
+    runs-on: ubuntu-22.04
 
     steps:
       - name: Checkout hnsd repository
-        uses: actions/checkout@v3
+        uses: actions/checkout@v7
         with:
           repository: 'handshake-org/hnsd'
+          ref: 0cb70e565b1b659bf85484e1a445825be306fda1 # same as in builds/macos/build.sh
 
       - name: Install dependencies
-        run: sudo apt install -y libunbound-dev
+        run: sudo apt-get update && sudo apt-get install -y autotools-dev automake libtool libunbound-dev
 
       - name: Build hnsd
         run: |
@@ -21,27 +22,36 @@ jobs:
           ls -l
 
       - name: Store hnsd binary
-        uses: actions/upload-artifact@v3
+        uses: actions/upload-artifact@v7
         with:
           name: hnsd-bin
-          path: ./hnsd
+          path: |
+            hnsd
+            LICENSE
+            uv/LICENSE
+            src/secp256k1/COPYING
 
   build-fingertip:
     needs: build-hnsd
-    runs-on: ubuntu-18.04
+    runs-on: ubuntu-22.04
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v3
+        uses: actions/checkout@v7
 
       - name: Install go
-        uses: actions/setup-go@v3
+        uses: actions/setup-go@v7
         with:
-          go-version: '1.17'
+          go-version: '1.26'
           cache: true # Cache go modules
 
       - name: Install dependencies
-        run: sudo apt install -y libgtk-3-dev libappindicator3-dev libunbound-dev
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libappindicator3-dev libunbound-dev
+
+      - name: Test fingertip
+        run: |
+          go vet ./...
+          go test ./...
 
       - name: Build fingertip
         run: |
@@ -49,28 +59,58 @@ jobs:
           ls -l builds/linux/appdir/usr/bin/
 
       - name: Download hnsd binary
-        uses: actions/download-artifact@v3
+        uses: actions/download-artifact@v8
         with:
           name: hnsd-bin
-          path: builds/linux/appdir/usr/bin
+          path: hnsd-bin
+
+      - name: Add hnsd and the licenses
+        run: |
+          install -m 755 hnsd-bin/hnsd builds/linux/appdir/usr/bin/hnsd
+          builds/licenses.sh builds/linux/appdir/usr/share/doc/fingertip hnsd=hnsd-bin
+          builds/linux/licenses.sh builds/linux/appdir/usr/share/doc builds/linux/appdir/usr/bin/{fingertip,hnsd}
 
       - name: Package as AppImage
         working-directory: ./builds/linux
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: 1 # the runner has no FUSE 2 to mount AppImages with
         run: |
           ls -l appdir/usr/bin/
-          chmod +x appdir/usr/bin/hnsd
+          VERSION=$(sed -n 's/^const Version = "\(.*\)"$/\1/p' ../../main.go)
+          export VERSION # goes into the name of the AppImage
           wget -c -nv "https://github.com/probonopd/linuxdeployqt/releases/download/continuous/linuxdeployqt-continuous-x86_64.AppImage"
           chmod a+x linuxdeployqt-continuous-x86_64.AppImage
           ./linuxdeployqt-continuous-x86_64.AppImage appdir/usr/share/applications/fingertip.desktop -appimage -executable=appdir/usr/bin/hnsd
 
+      - name: Check the AppImage
+        working-directory: ./builds/linux
+        run: |
+          app=(./Fingertip*.AppImage)
+          "${app[0]}" --appimage-extract > /dev/null
+          ./squashfs-root/usr/bin/hnsd --version
+          if ldd squashfs-root/usr/bin/hnsd squashfs-root/usr/bin/fingertip | grep 'not found'; then
+            exit 1
+          fi
+          doc=squashfs-root/usr/share/doc
+          test -s $doc/fingertip/hnsd/LICENSE
+          for library in squashfs-root/usr/lib/*.so*; do
+            found=
+            for package in $(dpkg -S "*/$(basename "$library")" | sed 's/[:,].*//' | sort -u); do
+              if [ -s "$doc/$package/copyright" ]; then found=$package; fi
+            done
+            echo "$(basename "$library"): ${found:-NO LICENSE}"
+            [ -n "$found" ]
+          done
+          rm -r squashfs-root
+
       - name: Store fingertip binary
-        uses: actions/upload-artifact@v3
+        uses: actions/upload-artifact@v7
         with:
           name: fingertip-bin
           path: ./builds/linux/appdir/usr/bin/fingertip
 
       - name: Store fingertip appimage
-        uses: actions/upload-artifact@v3
+        uses: actions/upload-artifact@v7
         with:
           name: fingertip-appimage
           path: ./builds/linux/Fingertip*.AppImage
