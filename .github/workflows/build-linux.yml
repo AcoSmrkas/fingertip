@@ -68,6 +68,7 @@ jobs:
         run: |
           install -m 755 hnsd-bin/hnsd builds/linux/appdir/usr/bin/hnsd
           builds/licenses.sh builds/linux/appdir/usr/share/doc/fingertip hnsd=hnsd-bin
+          builds/linux/licenses.sh builds/linux/appdir/usr/share/doc builds/linux/appdir/usr/bin/{fingertip,hnsd}
 
       - name: Package as AppImage
         working-directory: ./builds/linux
@@ -90,9 +91,16 @@ jobs:
           if ldd squashfs-root/usr/bin/hnsd squashfs-root/usr/bin/fingertip | grep 'not found'; then
             exit 1
           fi
-          ls squashfs-root/usr/share/doc
-          test -s squashfs-root/usr/share/doc/fingertip/hnsd/LICENSE
-          test -s squashfs-root/usr/share/doc/libunbound8/copyright
+          doc=squashfs-root/usr/share/doc
+          test -s $doc/fingertip/hnsd/LICENSE
+          for library in squashfs-root/usr/lib/*.so*; do
+            found=
+            for package in $(dpkg -S "*/$(basename "$library")" | sed 's/[:,].*//' | sort -u); do
+              if [ -s "$doc/$package/copyright" ]; then found=$package; fi
+            done
+            echo "$(basename "$library"): ${found:-NO LICENSE}"
+            [ -n "$found" ]
+          done
           rm -r squashfs-root
 
       - name: Store fingertip binary
