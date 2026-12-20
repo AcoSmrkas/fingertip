@@ -11,6 +11,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: 'handshake-org/hnsd'
+          ref: 0cb70e565b1b659bf85484e1a445825be306fda1 # same as in builds/macos/build.sh
 
       - name: Install dependencies
         run: sudo apt-get update && sudo apt-get install -y autotools-dev automake libtool libunbound-dev
@@ -24,7 +25,11 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: hnsd-bin
-          path: ./hnsd
+          path: |
+            hnsd
+            LICENSE
+            uv/LICENSE
+            src/secp256k1/COPYING
 
   build-fingertip:
     needs: build-hnsd
@@ -57,7 +62,12 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           name: hnsd-bin
-          path: builds/linux/appdir/usr/bin
+          path: hnsd-bin
+
+      - name: Add hnsd and the licenses
+        run: |
+          install -m 755 hnsd-bin/hnsd builds/linux/appdir/usr/bin/hnsd
+          builds/licenses.sh builds/linux/appdir/usr/share/doc/fingertip hnsd=hnsd-bin
 
       - name: Package as AppImage
         working-directory: ./builds/linux
@@ -65,7 +75,8 @@ jobs:
           APPIMAGE_EXTRACT_AND_RUN: 1 # the runner has no FUSE 2 to mount AppImages with
         run: |
           ls -l appdir/usr/bin/
-          chmod +x appdir/usr/bin/hnsd
+          VERSION=$(sed -n 's/^const Version = "\(.*\)"$/\1/p' ../../main.go)
+          export VERSION # goes into the name of the AppImage
           wget -c -nv "https://github.com/probonopd/linuxdeployqt/releases/download/continuous/linuxdeployqt-continuous-x86_64.AppImage"
           chmod a+x linuxdeployqt-continuous-x86_64.AppImage
           ./linuxdeployqt-continuous-x86_64.AppImage appdir/usr/share/applications/fingertip.desktop -appimage -executable=appdir/usr/bin/hnsd
@@ -79,6 +90,9 @@ jobs:
           if ldd squashfs-root/usr/bin/hnsd squashfs-root/usr/bin/fingertip | grep 'not found'; then
             exit 1
           fi
+          ls squashfs-root/usr/share/doc
+          test -s squashfs-root/usr/share/doc/fingertip/hnsd/LICENSE
+          test -s squashfs-root/usr/share/doc/libunbound8/copyright
           rm -r squashfs-root
 
       - name: Store fingertip binary

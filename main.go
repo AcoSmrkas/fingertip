@@ -20,7 +20,7 @@ import (
 	"time"
 )
 
-const Version = "0.0.3"
+const Version = "0.1.0"
 
 type App struct {
 	proc             *proc.HNSProc
@@ -152,6 +152,24 @@ func trustReplacedCert(app *App) {
 	}
 }
 
+type loginItem interface {
+	IsEnabled() bool
+	Enable() error
+	Disable() error
+}
+
+// moveLoginItem keeps "Open at login" on for users of the original app, which
+// had another ID, without opening the app twice.
+func moveLoginItem(old, current loginItem) error {
+	if !old.IsEnabled() {
+		return nil
+	}
+	if err := current.Enable(); err != nil {
+		return err
+	}
+	return old.Disable()
+}
+
 func main() {
 	var err error
 	app := setupApp()
@@ -169,6 +187,9 @@ func main() {
 	}
 
 	app.autostart.Exec = []string{appPath}
+	if err := moveLoginItem(&autostart.App{Name: config.OriginalAppId}, app.autostart); err != nil {
+		fileLogger.Printf("[WARN] app: couldn't move the login item: %v", err)
+	}
 	if app.autostart.IsEnabled() {
 		app.autostartEnabled = true
 	}

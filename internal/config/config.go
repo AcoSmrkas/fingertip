@@ -16,7 +16,10 @@ import (
 )
 
 const AppName = "Fingertip"
-const AppId = "com.impervious.fingertip"
+const AppId = "io.github.acosmrkas.fingertip"
+
+// OriginalAppId is the ID of the app released by Impervious.
+const OriginalAppId = "com.impervious.fingertip"
 const CertFileName = "fingertip.crt"
 const CertKeyFileName = "private.key"
 const CertName = "DNSSEC"

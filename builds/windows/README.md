@@ -11,5 +11,5 @@ $ rsrc -arch amd64 -ico fingertip.ico -manifest manifest.xml -o ../../rsrc.syso
 `fingertip.exe` should now be in this directory compiled with .syso file. Build the package
 
 ```
-$ go-msi make --msi fingertip.msi --version 0.0.1 --src templates --arch amd64
+$ go-msi make --msi fingertip.msi --version 0.1.0 --src templates --arch amd64
 ```
