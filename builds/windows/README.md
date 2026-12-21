@@ -1,15 +1,5 @@
-## Windows MSI Package
+## Windows package
 
-If creating a new update, set version in `manifest.xml`
+`build.sh` builds the binaries on Debian or Ubuntu. `package.sh` makes the installer from them on Windows. The [main README](../../README.md#windows-1) shows how to run them.
 
-Create .syso file before building the binary since Go reads .syso files in the same directory as `go build` command.
-
-```
-$ rsrc -arch amd64 -ico fingertip.ico -manifest manifest.xml -o ../../rsrc.syso
-```
-
-`fingertip.exe` should now be in this directory compiled with .syso file. Build the package
-
-```
-$ go-msi make --msi fingertip.msi --version 0.1.0 --src templates --arch amd64
-```
+If creating a new update, set the version in `main.go` and `manifest.xml`.

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"regexp"
+	"slices"
 	"testing"
 )
 
@@ -51,9 +52,19 @@ func TestMacAppStatesTheVersionItIsBuiltFor(t *testing.T) {
 
 func TestPackagesUseTheSameHnsd(t *testing.T) {
 	mac := matches(t, "builds/macos/build.sh", `hnsd_commit=([0-9a-f]{40})`)
+	windows := matches(t, "builds/windows/build.sh", `hnsd_commit=([0-9a-f]{40})`)
 	linux := matches(t, ".github/workflows/build-linux.yml", `ref: ([0-9a-f]{40})`)
-	if len(mac) != 1 || len(linux) != 1 || mac[0] != linux[0] {
-		t.Errorf("hnsd commits: macOS %v, Linux %v", mac, linux)
+	if len(mac) != 1 || len(windows) != 1 || len(linux) != 1 || mac[0] != windows[0] || mac[0] != linux[0] {
+		t.Errorf("hnsd commits: macOS %v, Windows %v, Linux %v", mac, windows, linux)
+	}
+}
+
+func TestMacAndWindowsUseTheSameLibraries(t *testing.T) {
+	const pattern = `(?m)^((?:openssl|unbound)_(?:version|sha256)=\S+)`
+	mac := matches(t, "builds/macos/build.sh", pattern)
+	windows := matches(t, "builds/windows/build.sh", pattern)
+	if len(mac) != 4 || !slices.Equal(mac, windows) {
+		t.Errorf("macOS %v, Windows %v", mac, windows)
 	}
 }
 

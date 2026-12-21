@@ -1,138 +1,51 @@
-<?xml version="1.0"?>
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Installs for the current user only, so it doesn't ask for admin rights. -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi" xmlns:util="http://schemas.microsoft.com/wix/UtilExtension">
+   <!-- The upgrade code is the one of the original app, so that this replaces it. -->
+   <Product Id="*" UpgradeCode="EDB4EEA2-D48D-4681-86EF-2B0310E54F01"
+            Name="Fingertip" Version="$(var.Version)" Manufacturer="AcoSmrkas" Language="1033">
 
-<?define Program_Files="LocalAppDataFolder"?>
-<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-   <Product Id="*" UpgradeCode="{{.UpgradeCode}}"
-            Name="{{.Product}}"
-            Version="{{.VersionOk}}"
-            Manufacturer="{{.Company}}"
-            Language="1033">
-
-      <Package InstallerVersion="500" Compressed="yes" Comments="Windows Installer Package" InstallScope="perUser" InstallPrivileges="limited" />
-
-      <Media Id="1" Cabinet="product.cab" EmbedCab="yes"/>
-
-      <Upgrade Id="{{.UpgradeCode}}">
-         <UpgradeVersion Minimum="{{.VersionOk}}" OnlyDetect="yes" Property="NEWERVERSIONDETECTED"/>
-         <UpgradeVersion Minimum="0.0.0" Maximum="{{.VersionOk}}" IncludeMinimum="yes" IncludeMaximum="no"
-                         Property="OLDERVERSIONBEINGUPGRADED"/>
-      </Upgrade>
-      <Condition Message="A newer version of this software is already installed.">NOT NEWERVERSIONDETECTED</Condition>
+      <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" Platform="x64" Description="Fingertip $(var.Version)" />
+      <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+      <MajorUpgrade DowngradeErrorMessage="A newer version of Fingertip is already installed." />
 
       <Directory Id="TARGETDIR" Name="SourceDir">
-
-         <Directory Id="$(var.Program_Files)">
-            <Directory Id="INSTALLDIR" Name="{{.Product}}">
-               {{if gt (.Files.Items | len) 0}}
-               <Component Id="ApplicationFiles" Guid="{{.Files.GUID}}">
-                  {{range $i, $e := .Files.Items}}
-                    <File Id="ApplicationFile{{$i}}" Source="{{$e}}"/>
-                  {{end}}
-               </Component>
-               {{end}}
-               {{if gt (.Directories | len) 0}}
-               {{range $i, $e := .Directories}}
-               <Directory Id="APPDIR{{$i}}" Name="{{$e}}" />
-               {{end}}
-               {{end}}
-            </Directory>
+         <Directory Id="LocalAppDataFolder">
+            <Directory Id="INSTALLDIR" Name="Fingertip" />
          </Directory>
-
-         {{if gt (.Env.Vars | len) 0}}
-         <Component Id="ENVS" Guid="{{.Env.GUID}}">
-          {{range $i, $e := .Env.Vars}}
-          <Environment Id="ENV{{$i}}"
-            Name="{{$e.Name}}"
-            Value="{{$e.Value}}"
-            Permanent="{{$e.Permanent}}"
-            Part="{{$e.Part}}"
-            Action="{{$e.Action}}"
-            System="{{$e.System}}" />
-          {{end}}
-        </Component>
-        {{end}}
-
-         {{if gt (.Shortcuts.Items | len) 0}}
-         <Directory Id="ProgramMenuFolder">
-            <Directory Id="ProgramMenuSubfolder" Name="{{.Product}}">
-               <Component Id="ApplicationShortcuts" Guid="{{.Shortcuts.GUID}}">
-               {{range $i, $e := .Shortcuts.Items}}
-                  <Shortcut Id="ApplicationShortcut{{$i}}"
-                        Name="{{$e.Name}}"
-                        Description="{{$e.Description}}"
-                        Target="{{$e.Target}}"
-                        WorkingDirectory="{{$e.WDir}}"
-                        {{if gt ($e.Arguments | len) 0}}
-                        Arguments="{{$e.Arguments}}"
-                        {{end}}
-                        >
-                        {{if gt ($e.Icon | len) 0}}
-                        <Icon Id="Icon{{$i}}" SourceFile="{{$e.Icon}}" />
-                        {{end}}
-                  </Shortcut>
-                  <RegistryValue Root="HKCU"
-                    Key="Software\{{$.Company}}\{{$.Product}}"
-                    Name="installed{{$i}}"
-                    Type="integer" Value="1" KeyPath="yes"/>
-                {{end}}
-                <RemoveFolder Id="ProgramMenuSubfolder" On="uninstall"/>
-                <RemoveFolder Id='RemoveLocalAppDataFolder' Directory='INSTALLDIR' On='uninstall' />
-
-               </Component>
-            </Directory>
-         </Directory>
-         {{end}}
-
+         <Directory Id="ProgramMenuFolder" />
       </Directory>
 
-      {{range $i, $e := .InstallHooks}}
-      <SetProperty Id="CustomInstallExec{{$i}}" Value="{{$e.CookedCommand}}" Before="CustomInstallExec{{$i}}" Sequence="execute"/>
-      <CustomAction Id="CustomInstallExec{{$i}}" BinaryKey="WixCA" DllEntry="WixQuietExec" Execute="deferred" Return="check" Impersonate="no"/>
-      {{end}}
-      {{range $i, $e := .UninstallHooks}}
-      <SetProperty Id="CustomUninstallExec{{$i}}" Value="{{$e.CookedCommand}}" Before="CustomUninstallExec{{$i}}" Sequence="execute"/>
-      <CustomAction Id="CustomUninstallExec{{$i}}" BinaryKey="WixCA" DllEntry="WixQuietExec" Execute="deferred" Return="check" Impersonate="no"/>
-      {{end}}
-      <InstallExecuteSequence>
-         <RemoveExistingProducts After="InstallValidate"/>
-         {{range $i, $e := .InstallHooks}}
-         <Custom Action="CustomInstallExec{{$i}}" After="{{if eq $i 0}}InstallFiles{{else}}CustomInstallExec{{dec $i}}{{end}}">NOT Installed AND NOT REMOVE</Custom>
-         {{end}}
-         {{range $i, $e := .UninstallHooks}}
-         <Custom Action="CustomUninstallExec{{$i}}" After="{{if eq $i 0}}InstallInitialize{{else}}CustomUninstallExec{{dec $i}}{{end}}">REMOVE ~= "ALL"</Custom>
-         {{end}}
-      </InstallExecuteSequence>
+      <Component Id="Shortcut" Directory="INSTALLDIR" Guid="C1226D93-9B19-433A-9928-959C5C4EB41D">
+         <RegistryValue Root="HKCU" Key="Software\AcoSmrkas\Fingertip" Name="installed" Type="integer" Value="1" KeyPath="yes" />
+         <Shortcut Id="Fingertip" Directory="ProgramMenuFolder" Name="Fingertip" Icon="fingertip.ico"
+                   Description="Opens Handshake names in your browser" Target="[INSTALLDIR]fingertip.exe" WorkingDirectory="INSTALLDIR" />
+         <RemoveFolder Id="INSTALLDIR" On="uninstall" />
+         <!-- the app creates this one for "Open at login" -->
+         <RemoveFile Id="LoginItem" Property="LOGINITEMFOLDER" Name="io.github.acosmrkas.fingertip.lnk" On="uninstall" />
+      </Component>
 
-      <Feature Id="DefaultFeature" Level="1">
-         {{if gt (.Env.Vars | len) 0}}
-         <ComponentRef Id="ENVS"/>
-         {{end}}
-         {{if gt (.Files.Items | len) 0}}
-         <ComponentRef Id="ApplicationFiles"/>
-         {{end}}
-         {{if gt (.Shortcuts.Items | len) 0}}
-         <ComponentRef Id="ApplicationShortcuts"/>
-         {{end}}
-         {{range $i, $e := .Directories}}
-         <ComponentGroupRef Id="AppFiles{{$i}}" />
-         {{end}}
+      <Feature Id="Fingertip">
+         <ComponentRef Id="Shortcut" />
+         <!-- build.sh lists the files with heat -->
+         <ComponentGroupRef Id="Files" />
       </Feature>
 
-      <UI>
-         <!-- Define the installer UI -->
-         <UIRef Id="WixUI_HK" />
-      </UI>
+      <!-- an upgrade uninstalls the old version too, but keeps the login item -->
+      <SetProperty Id="LOGINITEMFOLDER" Value="[StartupFolder]" After="InstallValidate" Sequence="execute">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</SetProperty>
 
-      <!-- since go-msi invokes this from different location absolute path is needed -->
-      <WixVariable Id="WixUIBannerBmp" Value="C:\Users\b\go\src\fingertip\builds\windows\templates\top.bmp" />
-      <WixVariable Id="WixUIDialogBmp" Value="C:\Users\b\go\src\fingertip\builds\windows\templates\bg.bmp" />
-      <Icon Id="icon.ico" SourceFile="C:\Users\b\go\src\fingertip\builds\windows\fingertip.ico"/>
-      <Property Id="ARPPRODUCTICON" Value="C:\Users\b\go\src\fingertip\builds\windows\fingertip.ico" />
+      <!-- quit the app from its window, which stops hnsd too, before its files are replaced -->
+      <util:CloseApplication Id="Fingertip" Target="fingertip.exe" CloseMessage="yes" Timeout="10" RebootPrompt="no" />
+      <InstallExecuteSequence>
+         <Custom Action="WixCloseApplications" Before="InstallValidate" />
+      </InstallExecuteSequence>
+
+      <Icon Id="fingertip.ico" SourceFile="fingertip.ico" />
+      <Property Id="ARPPRODUCTICON" Value="fingertip.ico" />
+      <Property Id="ARPURLINFOABOUT" Value="https://github.com/AcoSmrkas/fingertip" />
       <Property Id="WIXUI_INSTALLDIR" Value="INSTALLDIR" />
-
-      <!-- this should help to propagate env var changes -->
-      <CustomActionRef Id="WixBroadcastEnvironmentChange" />
-
+      <WixVariable Id="WixUIBannerBmp" Value="templates\top.bmp" />
+      <WixVariable Id="WixUIDialogBmp" Value="templates\bg.bmp" />
+      <UIRef Id="WixUI_HK" />
    </Product>
-
 </Wix>

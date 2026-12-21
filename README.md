@@ -27,7 +27,13 @@ For x86-64 with glibc 2.35 or later, such as Ubuntu 22.04. Make the `.AppImage` 
 
 ### Windows
 
-This fork has no Windows build yet.
+For 64-bit Windows 10 or later. Open the `.msi` and follow the steps. It installs for your account only and doesn't need admin rights.
+
+The installer isn't signed, so Windows may show "Windows protected your PC". Click "More info", then "Run anyway".
+
+Open Fingertip from the Start menu and answer "Yes" when it offers to set itself up. Windows then asks whether to install a certificate named "DNSSEC". Handshake sites won't load over HTTPS without it. If Firefox is open, restart it.
+
+Before you uninstall Fingertip, untick Options > Auto configure in its menu. That removes the certificate and the proxy settings.
 
 ## Opening a site
 
@@ -75,13 +81,15 @@ Configure your IDE to output to this directory or continue to use `build.sh` whe
 
 ### Windows
 
-Follow [hnsd](https://github.com/handshake-org/hnsd) build instructions for windows. Copy hnsd.exe binary and its dependencies (libcrypto, libssl and libunbound dlls) into the `fingertip/builds/windows` directory.
-You no longer need to use MSYS shell.
+The binaries are built on Debian or Ubuntu, which can be [WSL](https://learn.microsoft.com/windows/wsl/):
 
 ```
-$ choco install mingw
-$ go build -trimpath -o ./builds/windows/  -ldflags "-H windowsgui"
+$ sudo apt install git curl g++-mingw-w64-x86-64 autoconf automake libtool
+$ git clone https://github.com/AcoSmrkas/fingertip
+$ cd fingertip && ./builds/windows/build.sh
 ```
+
+This also builds hnsd, Unbound and OpenSSL from source, and puts everything in `builds/windows/app`. To make the installer, run `./builds/windows/package.sh` on Windows, in Git Bash. It needs [WiX 3](https://github.com/wixtoolset/wix3/releases).
 
 ### Linux
 
@@ -110,4 +118,4 @@ The name "fingertip" was stolen from [@pinheadmz](https://github.com/pinheadmz)
 
 ## License
 
-Fingertip is licensed under the [Apache License 2.0](LICENSE). The apps include the licenses of everything they are built from, in `Contents/Resources/Licenses` on macOS and `usr/share/doc` on Linux. go-ethereum's library is under the LGPL 3.0; the source and build scripts for the whole app are in this repository.
+Fingertip is licensed under the [Apache License 2.0](LICENSE). The apps include the licenses of everything they are built from, in `Contents/Resources/Licenses` on macOS, `usr/share/doc` on Linux and `Licenses` on Windows. go-ethereum's library is under the LGPL 3.0; the source and build scripts for the whole app are in this repository.

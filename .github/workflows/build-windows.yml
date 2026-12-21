@@ -1,0 +1,92 @@
+name: Build and Package - Windows
+
+on: [push, pull_request]
+
+jobs:
+  test:
+    runs-on: windows-2025
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install go
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.26'
+          cache: true # Cache go modules
+
+      - name: Test fingertip
+        shell: bash
+        run: |
+          go vet -unsafeptr=false ./... # Windows returns pointers as numbers
+          go test ./...
+
+  build:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install go
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.26'
+          cache: true # Cache go modules
+
+      - name: Install dependencies
+        run: sudo apt-get update && sudo apt-get install -y g++-mingw-w64-x86-64 autoconf automake libtool
+
+      - name: Build fingertip and hnsd
+        run: ./builds/windows/build.sh
+
+      - name: Store binaries
+        uses: actions/upload-artifact@v7
+        with:
+          name: fingertip-windows
+          path: builds/windows/app
+
+  package:
+    needs: build
+    runs-on: windows-2025
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Get binaries
+        uses: actions/download-artifact@v8
+        with:
+          name: fingertip-windows
+          path: builds/windows/app
+
+      - name: Package
+        run: ./builds/windows/package.sh
+
+      - name: Check the installer
+        shell: pwsh
+        run: |
+          $msi = (Get-Item builds/windows/Fingertip-v*.msi).FullName
+          $app = "$env:LOCALAPPDATA\Fingertip"
+          function msi($action) {
+            $code = (Start-Process msiexec "$action `"$msi`" /qn /norestart" -Wait -PassThru).ExitCode
+            if ($code) { throw "msiexec $action failed with $code" }
+          }
+          msi /i
+          & "$app\hnsd.exe" --version
+          if ($LASTEXITCODE) { throw "hnsd doesn't run" }
+          foreach ($file in "fingertip.exe", "Licenses\hnsd\LICENSE") {
+            if (!(Test-Path "$app\$file")) { throw "$file is missing" }
+          }
+          msi /x
+          if (Test-Path $app) { throw "files left after uninstalling" }
+
+      - name: Store installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: fingertip-msi
+          path: builds/windows/Fingertip-v*.msi
