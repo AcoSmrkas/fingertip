@@ -19,7 +19,7 @@ For Apple silicon, macOS 13 or later. Open the `.dmg` and drag Fingertip to Appl
 
 The app isn't signed with an Apple Developer ID, so macOS blocks it the first time you open it. Close the warning, go to System Settings > Privacy & Security, scroll down and click "Open Anyway". On macOS 14 and earlier you can also Control-click the app and choose Open.
 
-Safari can't load Handshake sites over HTTPS, because Apple limits how many domains a certificate can exclude. Use Firefox instead.
+Safari can't load Handshake sites over HTTPS. Use Firefox or Chrome instead.
 
 ### Linux
 
